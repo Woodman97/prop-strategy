@@ -1,0 +1,74 @@
+name: APEX PROP Trading Bot
+
+on:
+  # Run every hour at :00 (matches 1H candle closes on Bybit)
+  # Bybit 1H candles close at top of hour UTC
+  schedule:
+    - cron: "0 * * * *"   # every hour  → 1H timeframe
+    # - cron: "0 */4 * * *"  # every 4H   → 4H timeframe
+    # - cron: "0 */8 * * *"  # every 8H   → 8H timeframe
+    # - cron: "0 0 * * *"    # daily       → 1D timeframe
+
+  # Also allow manual trigger from GitHub UI
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (no real orders)'
+        required: false
+        default: 'false'
+        type: boolean
+
+jobs:
+  trade:
+    name: Run Trading Bot
+    runs-on: ubuntu-latest
+    timeout-minutes: 10  # Kill if stuck
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Run trading bot
+        env:
+          BYBIT_API_KEY:      ${{ secrets.BYBIT_API_KEY }}
+          API_SECRET:         ${{ secrets.BYBIT_API_SECRET }}
+          BYBIT_TESTNET:      ${{ vars.BYBIT_TESTNET }}
+          GIST_TOKEN:         ${{ secrets.GIST_TOKEN }}
+          GIST_ID:            ${{ vars.GIST_ID }}
+          TIMEFRAME:          ${{ vars.TIMEFRAME || '60' }}
+          TOKENS:             ${{ vars.TOKENS || 'BTCUSDT,SOLUSDT,ZECUSDT' }}
+          LEVERAGE:           ${{ vars.LEVERAGE || '1' }}
+          POSITION_SIZE_PCT:  ${{ vars.POSITION_SIZE_PCT || '20' }}
+          SL_PCT:             ${{ vars.SL_PCT || '1' }}
+          TP1_PCT:            ${{ vars.TP1_PCT || '2' }}
+          TP2_PCT:            ${{ vars.TP2_PCT || '4' }}
+          TP3_PCT:            ${{ vars.TP3_PCT || '6' }}
+          TRAIL_PCT:          ${{ vars.TRAIL_PCT || '2' }}
+          MAX_PYRAMID:        ${{ vars.MAX_PYRAMID || '5' }}
+          MAX_DD_PCT:         ${{ vars.MAX_DD_PCT || '10' }}
+          DAILY_DD_PCT:       ${{ vars.DAILY_DD_PCT || '5' }}
+          MAX_POSITIONS:      ${{ vars.MAX_POSITIONS || '5' }}
+          DRY_RUN:            ${{ inputs.dry_run || 'false' }}
+        run: |
+          echo "Starting APEX BOT — $(date -u)"
+          echo "Testnet: $BYBIT_TESTNET"
+          echo "Tokens: $TOKENS"
+          python backend/bot.py
+
+      - name: Upload run log as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bot-log-${{ github.run_number }}
+          path: "*.log"
+          retention-days: 30
+          if-no-files-found: ignore
